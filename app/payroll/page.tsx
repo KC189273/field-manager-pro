@@ -453,10 +453,26 @@ export default function PayrollPage() {
                           )}
 
                           {!myApproval && isClosed ? (
-                            <div className="bg-blue-900/20 border border-blue-800/40 rounded-xl px-4 py-3">
-                              <p className="text-blue-300 text-xs font-medium">
-                                Timecards will auto-lock Sunday at 8 PM CST. Review your team&apos;s hours before then.
-                              </p>
+                            <div className="space-y-2">
+                              <div className="bg-blue-900/20 border border-blue-800/40 rounded-xl px-4 py-3">
+                                <p className="text-blue-300 text-xs font-medium">
+                                  Your timecards are unlocked. Review your team&apos;s hours, then lock when ready.
+                                </p>
+                              </div>
+                              <button
+                                onClick={async () => {
+                                  if (!confirm('Lock your timecards for this period? You won\'t be able to edit after locking.')) return
+                                  await fetch('/api/payroll/lock', {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ periodId: period.id, dmId: session.id, action: 'lock' }),
+                                  })
+                                  load()
+                                }}
+                                className="w-full py-2.5 rounded-xl bg-green-700 hover:bg-green-600 text-white font-semibold text-sm transition-colors"
+                              >
+                                Lock My Timecards
+                              </button>
                             </div>
                           ) : !myApproval && !isClosed ? (
                             <p className="text-xs text-gray-500 italic">Period closes {new Date(period.period_end + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} — timecards auto-lock Sunday 8 PM CST.</p>

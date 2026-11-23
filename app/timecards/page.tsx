@@ -1120,6 +1120,9 @@ function TimecardsPage() {
                               Missed Shift
                             </span>
                           )}
+                          {dayShifts.some(s => s.is_manual && (!s.edits || s.edits.length === 0)) && (
+                            <span className="text-[10px] font-semibold bg-violet-500/15 text-violet-400 border border-violet-500/20 px-1.5 py-0.5 rounded-full">Manual</span>
+                          )}
                         </div>
                         <div className="flex items-center gap-3">
                           {daySeconds > 0 && <p className="text-xs font-semibold text-violet-400">{fmtDecimalHours(daySeconds)}</p>}
@@ -1178,8 +1181,11 @@ function TimecardsPage() {
                                     {shiftDuration(shift, now) > 10 * 3600 && (
                                       <span className="text-[10px] font-semibold bg-red-500/15 text-red-400 border border-red-500/20 px-1.5 py-0.5 rounded-full">⚠ 10h+</span>
                                     )}
-                                    {shift.is_manual && (
-                                      <span className="text-[10px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/20 px-1.5 py-0.5 rounded-full">⚠ Corrected</span>
+                                    {shift.is_manual && shift.edits && shift.edits.length > 0 && (
+                                      <span className="text-[10px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/20 px-1.5 py-0.5 rounded-full">Corrected</span>
+                                    )}
+                                    {shift.is_manual && (!shift.edits || shift.edits.length === 0) && (
+                                      <span className="text-[10px] font-semibold bg-violet-500/15 text-violet-400 border border-violet-500/20 px-1.5 py-0.5 rounded-full">Manual Entry</span>
                                     )}
                                   </div>
                                   {shift.is_manual && shift.manual_note && (

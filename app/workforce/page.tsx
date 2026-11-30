@@ -100,6 +100,7 @@ export default function WorkforcePage() {
   const [coveredStoreIds, setCoveredStoreIds] = useState<Set<string>>(new Set())
   const [showUnmanned, setShowUnmanned] = useState(false)
   const [currentPeriodId, setCurrentPeriodId] = useState<string | null>(null)
+  const [currentPeriodLabel, setCurrentPeriodLabel] = useState('')
   const [lockCount, setLockCount] = useState(0)
   const [totalDmCount, setTotalDmCount] = useState(0)
   const [locking, setLocking] = useState(false)
@@ -171,6 +172,11 @@ export default function WorkforcePage() {
             setCurrentPeriodId(periods[0].id)
             setLockCount(periods[0].dmApprovals?.length ?? 0)
             setTotalDmCount(periods[0].totalDMs ?? 0)
+            const ps = periods[0].period_start
+            const pe = periods[0].period_end
+            if (ps && pe) {
+              setCurrentPeriodLabel(`${fmtShortDate(ps)} – ${fmtShortDate(pe)}`)
+            }
           }
         }).catch(() => {})
       }
@@ -399,8 +405,10 @@ export default function WorkforcePage() {
       if (sched.store_id) setEditStoreId(sched.store_id)
     } else {
       setEditIn(day + 'T09:00')
-      setEditOut(day + 'T17:00')
+      setEditOut('')
       setEditScheduleInfo(null)
+      // Pre-select current store if viewing at store level
+      if (selectedStore) setEditStoreId(selectedStore)
     }
   }
 
@@ -676,7 +684,8 @@ export default function WorkforcePage() {
             {['ops_manager', 'owner', 'developer'].includes(role) && currentPeriodId && (
               <div className="flex items-center gap-2 mb-5">
                 <div className="flex-1 text-xs text-gray-500">
-                  Timecards: <span className={lockCount > 0 ? 'text-green-400 font-semibold' : 'text-amber-400'}>{lockCount} of {totalDmCount} locked</span>
+                  {currentPeriodLabel && <span className="text-gray-600 mr-1">{currentPeriodLabel}:</span>}
+                  <span className={lockCount > 0 ? 'text-green-400 font-semibold' : 'text-amber-400'}>{lockCount} of {totalDmCount} locked</span>
                 </div>
                 <button onClick={() => toggleLockAll('unlock_all')} disabled={locking}
                   className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-700/50 hover:bg-amber-700 disabled:opacity-50 text-amber-300 transition-colors">
@@ -1055,7 +1064,7 @@ export default function WorkforcePage() {
                 <input type="datetime-local" value={editIn} onChange={e => setEditIn(e.target.value)} className={`w-full ${inputCls}`} />
               </div>
               <div>
-                <label className="block text-xs text-gray-500 mb-1">Clock Out</label>
+                <label className="block text-xs text-gray-500 mb-1">Clock Out {editIsNew && <span className="text-gray-600">(optional)</span>}</label>
                 <input type="datetime-local" value={editOut} onChange={e => setEditOut(e.target.value)} className={`w-full ${inputCls}`} />
               </div>
               {/* Store (for new entries) */}

@@ -148,6 +148,7 @@ export async function GET(req: NextRequest) {
       user_id: string; full_name: string; username: string
       clock_in_at: string; clock_out_at: string | null
       is_manual: boolean; manual_note: string | null; manual_by_name: string | null
+      handoff_note: string | null; shift_note: string | null
       store_address: string | null; break_minutes: number
       geofence_override: boolean; has_edits: boolean
     }>(`
@@ -155,7 +156,7 @@ export async function GET(req: NextRequest) {
              COALESCE(u.legal_name, u.full_name) as full_name,
              u.username,
              s.clock_in_at::text, s.clock_out_at::text,
-             s.is_manual, s.manual_note,
+             s.is_manual, s.manual_note, s.handoff_note, s.shift_note,
              COALESCE(s.geofence_override, FALSE) as geofence_override,
              mb.full_name as manual_by_name,
              sl.address as store_address,
@@ -268,7 +269,7 @@ export async function GET(req: NextRequest) {
     detSheet.getCell('A1').font = { bold: true, size: 14, color: { argb: VIOLET } }
     detSheet.getRow(1).height = 28
 
-    const detHeaders = ['Employee', 'Date', 'Day', 'Clock In', 'Clock Out', 'Gross Hrs', 'Break', 'Net Hrs', 'Method', 'Edited?', 'Store', 'Notes']
+    const detHeaders = ['Employee', 'Date', 'Day', 'Clock In', 'Clock Out', 'Gross Hrs', 'Break', 'Net Hrs', 'Method', 'Edited?', 'Store', 'Handoff Notes', 'DM Notes', 'System Notes']
     const dHRow = detSheet.getRow(3)
     detHeaders.forEach((h, i) => {
       const cell = dHRow.getCell(i + 1)
@@ -284,10 +285,15 @@ export async function GET(req: NextRequest) {
       const grossH = s.clock_out_at ? (new Date(s.clock_out_at).getTime() - new Date(s.clock_in_at).getTime()) / 3600000 : 0
       const netH = Math.max(0, grossH - (s.break_minutes / 60))
 
-      const notes: string[] = []
-      if (s.manual_note) notes.push(s.manual_note)
-      if (s.manual_by_name) notes.push(`By: ${s.manual_by_name}`)
-      if (s.geofence_override) notes.push('Geofence override')
+      // Separate note columns
+      const handoffNotes = s.handoff_note || s.shift_note || ''
+      const dmNotes: string[] = []
+      if (s.manual_note) dmNotes.push(s.manual_note)
+      if (s.manual_by_name) dmNotes.push(`By: ${s.manual_by_name}`)
+      const systemNotes: string[] = []
+      if (s.geofence_override) systemNotes.push('Geofence override')
+      if (s.is_manual && !s.has_edits) systemNotes.push('Manual entry')
+      if (!s.clock_out_at) systemNotes.push('Missing clock-out')
 
       const vals = [
         s.full_name, fmtDate(s.clock_in_at),
@@ -297,7 +303,10 @@ export async function GET(req: NextRequest) {
         Math.round(netH * 100) / 100,
         s.is_manual ? 'Manual' : 'Live',
         s.has_edits ? 'YES' : '',
-        s.store_address || '', notes.join(' | '),
+        s.store_address || '',
+        handoffNotes,
+        dmNotes.join(' | '),
+        systemNotes.join(' | '),
       ]
 
       let fill: import('exceljs').Fill | undefined

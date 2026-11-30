@@ -1416,7 +1416,7 @@ function TimecardsPage() {
                   className="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:ring-2 focus:ring-violet-500" />
               </div>
               <div>
-                <label className="block text-xs text-gray-500 mb-1">Clock Out</label>
+                <label className="block text-xs text-gray-500 mb-1">Clock Out <span className="text-gray-600">(optional — leave blank for clock-in only)</span></label>
                 <input type="datetime-local" value={addOut} onChange={e => setAddOut(e.target.value)}
                   className="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:ring-2 focus:ring-violet-500" />
               </div>

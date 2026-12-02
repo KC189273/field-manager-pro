@@ -218,6 +218,15 @@ function fmtOverlapTime(iso: string): string {
 }
 
 async function isTimecardLocked(userId: string, shiftDate: string): Promise<boolean> {
+  // Current week (Mon-Sun containing today) is NEVER locked — DMs can always edit this week
+  const cstNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago' }))
+  const dayOfWeek = cstNow.getDay()
+  const mondayOffset = dayOfWeek === 0 ? 6 : dayOfWeek - 1
+  const thisMonday = new Date(cstNow)
+  thisMonday.setDate(cstNow.getDate() - mondayOffset)
+  const thisMondayStr = thisMonday.toLocaleDateString('en-CA')
+  if (shiftDate >= thisMondayStr) return false // Current week is always editable
+
   const row = await queryOne<{ locked: boolean }>(`
     SELECT EXISTS(
       SELECT 1

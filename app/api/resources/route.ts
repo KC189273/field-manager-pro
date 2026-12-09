@@ -91,8 +91,10 @@ export async function GET() {
     LEFT JOIN users u ON u.id = r.created_by
     LEFT JOIN users cu ON r.type = 'contact' AND LOWER(cu.email) = LOWER(r.contact_email) AND cu.is_active = TRUE
     WHERE r.is_visible = TRUE${orgWhereClause}
+      AND (r.min_role IS NULL OR r.min_role = '' OR r.min_role = 'all'
+        OR (r.min_role = 'manager' AND $${params.length + 1} IN ('manager','ops_field_leader','ops_manager','owner','sales_director','developer')))
     ORDER BY r.sort_order ASC, r.created_at DESC
-  `, params)
+  `, [...params, session.role])
 
   // Resolve contact avatar URLs
   const resourcesWithAvatars = await Promise.all(

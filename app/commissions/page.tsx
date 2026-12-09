@@ -33,38 +33,32 @@ function currentMonth(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
-// ── October 2026 Comp Plan (payout 10/30) ───────────────────────────────────
+// ── December 2026 Comp Plan (payout 12/30) ──────────────────────────────────
 
-// Accessory Revenue Multiplier — based on monthly ACCESSORY revenue
-function getMultiplier(accessoryRevenue: number): { pct: number; label: string; color: string } {
-  if (accessoryRevenue >= 5000) return { pct: 1.30, label: '130%', color: 'text-emerald-400' }
-  if (accessoryRevenue >= 3500) return { pct: 1.20, label: '120%', color: 'text-emerald-400' }
-  if (accessoryRevenue >= 2500) return { pct: 1.10, label: '110%', color: 'text-emerald-400' }
-  if (accessoryRevenue >= 1500) return { pct: 1.00, label: '100%', color: 'text-white' }
-  if (accessoryRevenue >= 750) return { pct: 0.75, label: '75%', color: 'text-amber-400' }
-  return { pct: 0.50, label: '50%', color: 'text-red-400' }
+// Voice Bucket Rate Matrix: accessory revenue × bucket activations → $/voice
+// BUCKET = Voice + HSI + Promo10 (BTS and MiM do NOT count)
+// Bucket rate applies to VOICE ACTIVATIONS ONLY
+const VOICE_RATE_MATRIX: Array<{ maxRev: number; label: string; rates: [number, number, number] }> = [
+  { maxRev: 750,  label: 'Under $750',      rates: [3, 4, 5] },
+  { maxRev: 1500, label: '$750–$1,499',      rates: [4, 5, 6] },
+  { maxRev: 3000, label: '$1,500–$2,999',    rates: [5, 7, 8] },
+  { maxRev: Infinity, label: '$3,000+',       rates: [6, 8, 9] },
+]
+
+function getVoiceRate(accessoryRevenue: number, bucketActivations: number): { rate: number; revTier: string; bucketTier: string } {
+  const revRow = VOICE_RATE_MATRIX.find(r => accessoryRevenue < r.maxRev) ?? VOICE_RATE_MATRIX[VOICE_RATE_MATRIX.length - 1]
+  const bucketIdx = bucketActivations >= 75 ? 2 : bucketActivations >= 50 ? 1 : 0
+  const bucketTier = bucketActivations >= 75 ? '75+' : bucketActivations >= 50 ? '50–74' : '0–49'
+  return { rate: revRow.rates[bucketIdx], revTier: revRow.label, bucketTier }
 }
 
-function getNextMultiplierTier(accessoryRevenue: number): { target: number; label: string } | null {
-  if (accessoryRevenue >= 5000) return null
-  if (accessoryRevenue >= 3500) return { target: 5000, label: '130%' }
-  if (accessoryRevenue >= 2500) return { target: 3500, label: '120%' }
-  if (accessoryRevenue >= 1500) return { target: 2500, label: '110%' }
-  if (accessoryRevenue >= 750) return { target: 1500, label: '100%' }
-  return { target: 750, label: '75%' }
+function getNextRevTier(accessoryRevenue: number): { target: number; label: string } | null {
+  if (accessoryRevenue >= 3000) return null
+  if (accessoryRevenue >= 1500) return { target: 3000, label: '$3,000+' }
+  if (accessoryRevenue >= 750) return { target: 1500, label: '$1,500–$2,999' }
+  return { target: 750, label: '$750–$1,499' }
 }
 
-// Voice Boost — total New + React + BTS + HSI determines tier
-// Requires $1,500 accessory revenue to qualify
-function getVoiceBoostRate(accessoryRevenue: number, totalActivations: number): number | null {
-  if (accessoryRevenue < 1500) return null
-  if (totalActivations >= 90) return 8
-  if (totalActivations >= 60) return 7
-  if (totalActivations >= 45) return 6
-  return 5 // 0-44 tier is same as base rate, so no boost
-}
-
-const BASE_VOICE_RATE = 5
 const BASE_UPGRADE_RATE = 3
 
 function calcCommission(entries: Entry[]) {
@@ -89,81 +83,59 @@ function calcCommission(entries: Entry[]) {
     totalTotalRevenue += Number(e.total_revenue) || 0
   }
 
-  // Voice activations paid at voice rate (New + BYOD + React — excludes Promo10)
+  // Voice activations paid at bucket rate (New + BYOD + React)
   const totalVoiceActivations = totalNewAct + totalByod + totalReacts
 
-  // Total activations for Voice Boost tier (New + React + BTS + HSI)
-  const boostActivations = totalNewAct + totalReacts + totalBts + totalHsi
+  // Bucket count = Voice + HSI + Promo10 (BTS and MiM do NOT count)
+  const bucketActivations = totalVoiceActivations + totalHsi + totalPromo10
 
-  // Legacy voice box count for display
-  const voiceBoxes = totalNewAct + totalByod + totalReacts + totalPromo10
+  // Voice bucket rate from the matrix
+  const voiceTier = getVoiceRate(totalAccessoryRevenue, bucketActivations)
+  const voiceRate = voiceTier.rate
 
-  // Accessory Revenue Multiplier (based on accessory revenue)
-  const multiplier = getMultiplier(totalAccessoryRevenue)
+  // Voice commission (bucket rate applies to voice activations ONLY)
+  const voiceCommission = totalVoiceActivations * voiceRate
 
-  // Voice Boost (tiered by activation count, requires $1,500 accessory revenue)
-  const voiceBoostRate = getVoiceBoostRate(totalAccessoryRevenue, boostActivations)
-  const baseVoiceRate = voiceBoostRate ?? BASE_VOICE_RATE
-  const voiceBoostActive = voiceBoostRate !== null && voiceBoostRate > BASE_VOICE_RATE
+  // Base pay $3 flat: BTS, Promo10, Upgrades
+  const upgradeCommission = totalUpgrades * BASE_UPGRADE_RATE
+  const btsCommission = totalBts * BASE_UPGRADE_RATE
+  const promo10Commission = totalPromo10 * BASE_UPGRADE_RATE
 
-  // Apply multiplier to base rates
-  const effectiveVoiceRate = baseVoiceRate * multiplier.pct
-  const effectiveUpgradeRate = BASE_UPGRADE_RATE * multiplier.pct
+  const basePay = upgradeCommission + btsCommission + promo10Commission
 
-  // Tier-rated commissions (base rate x multiplier)
-  const voiceCommission = totalVoiceActivations * effectiveVoiceRate
-  const upgradeCommission = totalUpgrades * effectiveUpgradeRate
-  const hsiBoxCommission = totalHsi * effectiveUpgradeRate
-  const btsCommission = totalBts * effectiveUpgradeRate
-  const promo10Commission = totalPromo10 * effectiveUpgradeRate
-
-  const tierRatedTotal = voiceCommission + upgradeCommission + hsiBoxCommission + btsCommission + promo10Commission
-
-  // Additional Bonuses & Adjustments (flat rates — NOT affected by multiplier)
-  const mimSpiffCommission = totalMimLines * 10
+  // Features $1: Complete + HD
   const attachmentCommission = (totalCP + totalHdVideo) * 1
-  const hsiBonus = totalHsi * 5
-  const homeInternetCommission = totalHomeInternet * 5 // Legacy field — kept for existing data
 
-  const bonusStackTotal = mimSpiffCommission + attachmentCommission + hsiBonus + homeInternetCommission
+  // Spiffs
+  const hsiBonus = totalHsi * 5
+  const mimCommission = totalMimLines * 30 // $15 spiff + $15 upfront = $30/line
 
   // MiM penalty
   const mimPenalty = totalMimLines === 0 ? -100 : 0
 
-  const totalCommission = tierRatedTotal + bonusStackTotal + mimPenalty
+  const totalCommission = voiceCommission + basePay + attachmentCommission + hsiBonus + mimCommission + mimPenalty
 
   return {
     totalNewAct, totalByod, totalReacts, totalPromo10,
-    totalVoiceActivations, voiceBoxes, boostActivations,
+    totalVoiceActivations, bucketActivations,
     totalUpgrades, totalHsi, totalBts, totalMimLines,
     totalHomeInternet, totalCP, totalHdVideo, totalAccessoryRevenue, totalTotalRevenue,
-    multiplier, baseVoiceRate, effectiveVoiceRate, effectiveUpgradeRate,
-    voiceBoostActive, voiceBoostRate,
-    voiceCommission, upgradeCommission, hsiBoxCommission, btsCommission,
-    promo10Commission,
-    tierRatedTotal,
-    mimSpiffCommission, hsiBonus,
-    attachmentCommission, homeInternetCommission, bonusStackTotal,
+    voiceTier, voiceRate, voiceCommission,
+    upgradeCommission, btsCommission, promo10Commission, basePay,
+    attachmentCommission, hsiBonus, mimCommission,
     mimPenalty, totalCommission,
   }
 }
 
-function calcDayPayout(entry: Entry, effectiveVoiceRate: number, effectiveUpgradeRate: number) {
+function calcDayPayout(entry: Entry, voiceRate: number) {
   const voiceActs = (entry.new_activations ?? 0) + (entry.byod ?? 0) + (entry.reacts ?? 0)
-  const voice = voiceActs * effectiveVoiceRate
-  const upgrades = (entry.upgrades ?? 0) * effectiveUpgradeRate
-  const hsiBox = (entry.hsi ?? 0) * effectiveUpgradeRate
-  const bts = (entry.bts ?? 0) * effectiveUpgradeRate
-  const promo10 = (entry.promo10 ?? 0) * effectiveUpgradeRate
-  const tierTotal = voice + upgrades + hsiBox + bts + promo10
-
-  // Additional Bonuses (flat)
-  const mimSpiff = (entry.mim_lines ?? 0) * 10
+  const voice = voiceActs * voiceRate
+  const basePay = ((entry.upgrades ?? 0) + (entry.bts ?? 0) + (entry.promo10 ?? 0)) * BASE_UPGRADE_RATE
   const attachments = ((entry.complete_protection ?? 0) + (entry.hd_video ?? 0)) * 1
   const hsiBonus = (entry.hsi ?? 0) * 5
-  const homeInternet = (entry.home_internet ?? 0) * 5
+  const mimPay = (entry.mim_lines ?? 0) * 30
 
-  return tierTotal + mimSpiff + attachments + hsiBonus + homeInternet
+  return voice + basePay + attachments + hsiBonus + mimPay
 }
 
 export default function CommissionsPage() {
@@ -261,9 +233,9 @@ export default function CommissionsPage() {
     accessory_revenue: String(form.accessory_revenue || 0),
     total_revenue: String(form.total_revenue || 0),
   }
-  const dayPayout = calcDayPayout(todayEntry, commission.effectiveVoiceRate, commission.effectiveUpgradeRate)
+  const dayPayout = calcDayPayout(todayEntry, commission.voiceRate)
 
-  const nextTier = getNextMultiplierTier(commission.totalAccessoryRevenue)
+  const nextTier = getNextRevTier(commission.totalAccessoryRevenue)
 
   if (!session) return null
 
@@ -330,11 +302,9 @@ export default function CommissionsPage() {
                   <p className="text-3xl font-bold text-white mt-1">${dayPayout.toFixed(2)}</p>
                 </div>
                 <div className="text-right">
-                  <p className="text-xs text-gray-400">Multiplier</p>
-                  <p className={`text-lg font-bold ${commission.multiplier.color}`}>{commission.multiplier.label}</p>
-                  {commission.voiceBoostActive && (
-                    <p className="text-xs text-cyan-400 font-semibold mt-1">Voice Boost: ${commission.baseVoiceRate}/box</p>
-                  )}
+                  <p className="text-xs text-gray-400">Voice Rate</p>
+                  <p className="text-lg font-bold text-cyan-400">${commission.voiceRate}/voice</p>
+                  <p className="text-[10px] text-gray-500">{commission.voiceTier.revTier} · {commission.voiceTier.bucketTier} acts</p>
                 </div>
               </div>
             </div>
@@ -343,7 +313,7 @@ export default function CommissionsPage() {
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4">
               <div className="flex items-center justify-between mb-3">
                 <p className="text-xs font-bold text-violet-400 uppercase tracking-widest">Voice Activations</p>
-                <p className="text-xs text-gray-500">${commission.effectiveVoiceRate.toFixed(2)}/box</p>
+                <p className="text-xs text-gray-500">${commission.voiceRate}/voice</p>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 {numInput('new_activations', 'New Activations', 'New lines')}
@@ -357,7 +327,7 @@ export default function CommissionsPage() {
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4">
               <div className="flex items-center justify-between mb-3">
                 <p className="text-xs font-bold text-violet-400 uppercase tracking-widest">Products</p>
-                <p className="text-xs text-gray-500">${commission.effectiveUpgradeRate.toFixed(2)}/line</p>
+                <p className="text-xs text-gray-500">$3/line flat</p>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 {numInput('upgrades', 'Upgrades')}
@@ -371,9 +341,9 @@ export default function CommissionsPage() {
               <p className="text-xs font-bold text-violet-400 uppercase tracking-widest mb-1">Additional Bonuses</p>
               <p className="text-[10px] text-gray-600 mb-3">Flat rates — not affected by multiplier</p>
               <div className="grid grid-cols-2 gap-3">
-                {numInput('mim_lines', 'MiM Lines', '$10/line')}
-                {numInput('complete_protection', 'Complete/HD Attach', '$1/attachment')}
-                {numInput('hd_video', 'HD Video', '$1/attachment')}
+                {numInput('mim_lines', 'MiM Lines', '$30/line ($15 spiff + $15 upfront)')}
+                {numInput('complete_protection', 'Complete', '$1/feature')}
+                {numInput('hd_video', 'HD Video', '$1/feature')}
               </div>
             </div>
 
@@ -394,7 +364,7 @@ export default function CommissionsPage() {
                 </div>
                 <div>
                   <p className={labelCls}>Accessory Revenue</p>
-                  <p className="text-[10px] text-gray-600 mb-1">Drives multiplier + Voice Boost</p>
+                  <p className="text-[10px] text-gray-600 mb-1">Drives your voice bucket rate</p>
                   <div className="relative">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm">$</span>
                     <input type="number" inputMode="decimal" step="0.01" min="0"
@@ -438,29 +408,26 @@ export default function CommissionsPage() {
               <p className="text-xs text-violet-300 uppercase tracking-wide font-semibold">{monthLabel} Estimated Commission</p>
               <p className="text-4xl font-bold text-white mt-2">${commission.totalCommission.toFixed(2)}</p>
               <p className="text-xs text-gray-400 mt-1">
-                Base + Multiplier: ${commission.tierRatedTotal.toFixed(2)} + Bonus: ${commission.bonusStackTotal.toFixed(2)}
+                Voice: ${commission.voiceCommission.toFixed(2)} + Base: ${commission.basePay.toFixed(2)} + Spiffs: ${(commission.hsiBonus + commission.mimCommission + commission.attachmentCommission).toFixed(2)}
               </p>
             </div>
 
             {/* Key Stats */}
             <div className="grid grid-cols-3 gap-3">
               <div className="bg-gray-900 border border-gray-800 rounded-2xl p-3 text-center">
-                <p className="text-2xl font-bold text-cyan-400">{commission.boostActivations}</p>
-                <p className="text-[10px] text-gray-500 uppercase tracking-wide mt-1">Boost Acts</p>
-                {commission.voiceBoostActive && (
-                  <p className="text-[10px] text-emerald-400 font-semibold mt-0.5">${commission.baseVoiceRate}/VOICE BOOST</p>
-                )}
-                {!commission.voiceBoostActive && commission.totalAccessoryRevenue < 1500 && (
-                  <p className="text-[10px] text-amber-400 mt-0.5">Need $1,500 acc.</p>
-                )}
+                <p className="text-2xl font-bold text-cyan-400">{commission.bucketActivations}</p>
+                <p className="text-[10px] text-gray-500 uppercase tracking-wide mt-1">Bucket Acts</p>
+                <p className="text-[10px] text-gray-600 mt-0.5">Voice+HSI+Promo10</p>
               </div>
               <div className="bg-gray-900 border border-gray-800 rounded-2xl p-3 text-center">
-                <p className={`text-2xl font-bold ${commission.multiplier.color}`}>{commission.multiplier.label}</p>
-                <p className="text-[10px] text-gray-500 uppercase tracking-wide mt-1">Multiplier</p>
+                <p className="text-2xl font-bold text-emerald-400">${commission.voiceRate}</p>
+                <p className="text-[10px] text-gray-500 uppercase tracking-wide mt-1">Voice Rate</p>
+                <p className="text-[10px] text-gray-600 mt-0.5">{commission.voiceTier.bucketTier}</p>
               </div>
               <div className="bg-gray-900 border border-gray-800 rounded-2xl p-3 text-center">
                 <p className="text-2xl font-bold text-violet-400">${commission.totalAccessoryRevenue.toFixed(0)}</p>
                 <p className="text-[10px] text-gray-500 uppercase tracking-wide mt-1">Acc. Rev.</p>
+                <p className="text-[10px] text-gray-600 mt-0.5">{commission.voiceTier.revTier}</p>
               </div>
             </div>
 
@@ -479,28 +446,41 @@ export default function CommissionsPage() {
               </div>
             )}
 
-            {/* Voice Boost Status */}
-            <div className={`bg-gray-900 border rounded-2xl p-4 ${commission.voiceBoostActive ? 'border-emerald-700/50' : 'border-gray-800'}`}>
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-bold text-violet-400 uppercase tracking-widest">Voice Boost</p>
-                {commission.voiceBoostActive ? (
-                  <span className="text-xs font-bold text-emerald-400 bg-emerald-900/40 px-2 py-0.5 rounded-full">${commission.baseVoiceRate}/voice x {commission.multiplier.label}</span>
-                ) : (
-                  <span className="text-xs text-gray-500">${commission.baseVoiceRate}/voice (base tier)</span>
-                )}
+            {/* Voice Bucket Rate Table */}
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4">
+              <p className="text-xs font-bold text-violet-400 uppercase tracking-widest mb-3">Voice Bucket Rates</p>
+              <p className="text-[10px] text-gray-500 mb-2">Bucket = Voice + HSI + Promo10 · BTS and MiM don&apos;t count</p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-gray-700">
+                      <th className="text-left py-1.5 text-gray-500 font-medium">Acc. Revenue</th>
+                      <th className="text-center py-1.5 text-gray-500 font-medium">0–49</th>
+                      <th className="text-center py-1.5 text-gray-500 font-medium">50–74</th>
+                      <th className="text-center py-1.5 text-gray-500 font-medium">75+</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {VOICE_RATE_MATRIX.map((row, i) => {
+                      const isCurrentRev = commission.voiceTier.revTier === row.label
+                      return (
+                        <tr key={i} className={isCurrentRev ? 'bg-violet-500/10' : ''}>
+                          <td className="py-1.5 text-gray-400">{row.label}</td>
+                          {row.rates.map((rate, j) => {
+                            const isCurrentBucket = isCurrentRev && commission.voiceRate === rate
+                            return (
+                              <td key={j} className={`text-center py-1.5 font-semibold ${isCurrentBucket ? 'text-emerald-400' : 'text-gray-300'}`}>
+                                ${rate}
+                              </td>
+                            )
+                          })}
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
               </div>
-              {commission.totalAccessoryRevenue < 1500 && (
-                <p className="text-xs text-gray-500 mt-2">Requires $1,500 accessory revenue to qualify (${commission.totalAccessoryRevenue.toFixed(0)} / $1,500)</p>
-              )}
-              {commission.totalAccessoryRevenue >= 1500 && (
-                <p className="text-xs text-gray-300 mt-2">
-                  {commission.boostActivations} activations (New+React+BTS+HSI) —
-                  {commission.boostActivations < 45 ? ` ${45 - commission.boostActivations} more for $6/voice` :
-                   commission.boostActivations < 60 ? ` ${60 - commission.boostActivations} more for $7/voice` :
-                   commission.boostActivations < 90 ? ` ${90 - commission.boostActivations} more for $8/voice` :
-                   ' Max tier!'}
-                </p>
-              )}
+              <p className="text-[10px] text-gray-600 mt-2">Your rate: <span className="text-emerald-400 font-semibold">${commission.voiceRate}/voice</span> ({commission.voiceTier.revTier}, {commission.voiceTier.bucketTier} activations)</p>
             </div>
 
             {/* MiM Status */}
@@ -521,14 +501,13 @@ export default function CommissionsPage() {
             {/* Commission Breakdown */}
             <div className="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden">
               <div className="px-4 py-3 border-b border-gray-800">
-                <p className="text-xs font-bold text-violet-400 uppercase tracking-widest">Base Pay x {commission.multiplier.label} Multiplier</p>
+                <p className="text-xs font-bold text-violet-400 uppercase tracking-widest">Voice Bucket + Base Pay</p>
               </div>
               {[
-                ['Voice Activations', `${commission.totalVoiceActivations} x $${commission.baseVoiceRate} x ${commission.multiplier.label}`, commission.voiceCommission],
-                ['Upgrades', `${commission.totalUpgrades} x $${BASE_UPGRADE_RATE} x ${commission.multiplier.label}`, commission.upgradeCommission],
-                ['HSI', `${commission.totalHsi} x $${BASE_UPGRADE_RATE} x ${commission.multiplier.label}`, commission.hsiBoxCommission],
-                ['BTS', `${commission.totalBts} x $${BASE_UPGRADE_RATE} x ${commission.multiplier.label}`, commission.btsCommission],
-                ['Promo10', `${commission.totalPromo10} x $${BASE_UPGRADE_RATE} x ${commission.multiplier.label}`, commission.promo10Commission],
+                ['Voice Activations', `${commission.totalVoiceActivations} x $${commission.voiceRate} (bucket rate)`, commission.voiceCommission],
+                ['Upgrades', `${commission.totalUpgrades} x $${BASE_UPGRADE_RATE}`, commission.upgradeCommission],
+                ['BTS', `${commission.totalBts} x $${BASE_UPGRADE_RATE}`, commission.btsCommission],
+                ['Promo10', `${commission.totalPromo10} x $${BASE_UPGRADE_RATE}`, commission.promo10Commission],
               ].filter(([, , val]) => (val as number) > 0).map(([label, detail, val]) => (
                 <div key={label as string} className="flex items-center justify-between px-4 py-2 border-b border-gray-800/50 last:border-0">
                   <div>
@@ -539,17 +518,17 @@ export default function CommissionsPage() {
                 </div>
               ))}
               <div className="flex items-center justify-between px-4 py-2 border-t border-gray-700 bg-gray-800/50">
-                <span className="text-sm text-gray-400">Base + Multiplier Subtotal</span>
-                <span className="text-sm font-semibold text-white">${commission.tierRatedTotal.toFixed(2)}</span>
+                <span className="text-sm text-gray-400">Voice + Base Subtotal</span>
+                <span className="text-sm font-semibold text-white">${(commission.voiceCommission + commission.basePay).toFixed(2)}</span>
               </div>
 
               <div className="px-4 py-3 border-t border-gray-700">
-                <p className="text-xs font-bold text-violet-400 uppercase tracking-widest">Additional Bonuses (flat rates)</p>
+                <p className="text-xs font-bold text-violet-400 uppercase tracking-widest">Features + Spiffs</p>
               </div>
               {[
-                ['MiM Lines', `${commission.totalMimLines} x $10/line`, commission.mimSpiffCommission],
-                ['HSI Bonus', `${commission.totalHsi} x $5`, commission.hsiBonus],
-                ['Attachments', `${commission.totalCP + commission.totalHdVideo} x $1`, commission.attachmentCommission],
+                ['Features (Complete/HD)', `${commission.totalCP + commission.totalHdVideo} x $1`, commission.attachmentCommission],
+                ['HSI Spiff', `${commission.totalHsi} x $5`, commission.hsiBonus],
+                ['MiM Lines', `${commission.totalMimLines} x $30/line`, commission.mimCommission],
               ].filter(([, , val]) => (val as number) > 0).map(([label, detail, val]) => (
                 <div key={label as string} className="flex items-center justify-between px-4 py-2 border-b border-gray-800/50 last:border-0">
                   <div>
@@ -560,8 +539,8 @@ export default function CommissionsPage() {
                 </div>
               ))}
               <div className="flex items-center justify-between px-4 py-2 border-t border-gray-700 bg-gray-800/50">
-                <span className="text-sm text-gray-400">Bonus Accelerator Subtotal</span>
-                <span className="text-sm font-semibold text-white">${commission.bonusStackTotal.toFixed(2)}</span>
+                <span className="text-sm text-gray-400">Features + Spiffs Subtotal</span>
+                <span className="text-sm font-semibold text-white">${(commission.attachmentCommission + commission.hsiBonus + commission.mimCommission).toFixed(2)}</span>
               </div>
 
               {commission.mimPenalty < 0 && (
@@ -583,7 +562,7 @@ export default function CommissionsPage() {
                   <p className="text-xs font-bold text-violet-400 uppercase tracking-widest">Daily History</p>
                 </div>
                 {entries.map(e => {
-                  const dp = calcDayPayout(e, commission.effectiveVoiceRate, commission.effectiveUpgradeRate)
+                  const dp = calcDayPayout(e, commission.voiceRate)
                   const dayVoice = (e.new_activations ?? 0) + (e.byod ?? 0) + (e.reacts ?? 0) + (e.promo10 ?? 0)
                   const dayDate = new Date(e.entry_date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
                   return (

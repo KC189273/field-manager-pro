@@ -3,6 +3,7 @@ sources:
   - app/api/payroll/route.ts
   - app/api/payroll/approve/route.ts
   - app/api/payroll/download/route.ts
+  - app/api/payroll/lock/route.ts
   - app/payroll/page.tsx
 features:
   - payroll-submission
@@ -16,7 +17,7 @@ permissions:
   - "SD reviews/approves each DM"
   - "SD can edit after lock"
   - "owner gets final notification"
-verified: 2026-08-31
+verified: 2026-12-16
 ---
 # Payroll
 
@@ -32,8 +33,8 @@ Payroll runs on a **biweekly** cycle (every 2 weeks). The cycle is:
 1. Go to **Payroll**.
 2. You'll see the most recent closed pay period with your team's hours summary.
 3. Review the hours. If anything needs correcting, go to Timecards first.
-4. Tap **Lock & Submit Timecards**. This locks all timecards for the period — they can no longer be edited by you.
-5. The SD is notified by email and a task is created for them.
+4. Tap **Submit Timecards**. This locks all timecards for the period — they can no longer be edited by you.
+5. Leadership (Ops Manager, Owner, Developer) receives a push notification that your timecards are ready for review.
 
 **Note:** You can only submit after the pay period closes. You'll see "Period closes [date] — submit your timecards after close" until then.
 

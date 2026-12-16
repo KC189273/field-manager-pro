@@ -15,7 +15,7 @@ permissions:
   - "manager+ can submit"
   - "ops_field_leader+ can submit remote coaching"
   - "SD+ view all visits"
-verified: 2026-08-31
+verified: 2026-12-16
 ---
 # DM Store Visits
 
@@ -65,6 +65,9 @@ When viewing a Quick Visit w/ Coaching, the coaching checklist data (observe, ro
 6. **Commitments** — customer follow-up commitment and sales commitment for rest of shift.
 7. **MLB / Store Priorities** — MLB strength, opportunity, current letter grade (A-F), top 3 priorities, main store focus.
 8. Submit.
+
+## Stretch DM coaching notifications
+When a **stretch DM** (an employee on a stretch assignment to act as DM) submits any coaching — Quick Visit, Quick Visit w/ Coaching, or Remote Coaching — the email summary is also sent to their reporting District Manager. The reporting DM also receives a push notification that the stretch DM submitted coaching.
 
 ## Are coaching visits graded?
 Yes. Both Quick Visit w/ Coaching and Remote Coaching submissions are automatically graded by AI. See the **AI Coaching Grades** help doc for details on how grading works, what the 5 categories are, and how to improve your grade.

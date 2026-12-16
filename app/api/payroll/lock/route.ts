@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getSession } from '@/lib/auth'
 import { query, queryOne } from '@/lib/db'
-import { sendPushToUser } from '@/lib/apns'
+import { sendPushToUser, sendPushToUsers } from '@/lib/apns'
 
 const ALLOWED_ROLES = ['ops_manager', 'owner', 'developer']
 
@@ -75,12 +75,28 @@ export async function POST(req: NextRequest) {
       ON CONFLICT (period_id, dm_id) DO NOTHING
     `, [periodId, dmId])
 
-    sendPushToUser(dmId, 'Timecards Locked',
-      `Your timecards for ${periodLabel} have been locked by ${session.fullName}.`,
-      'payroll'
-    ).catch(() => {})
+    const dm = await queryOne<{ full_name: string; org_id: string | null }>(`SELECT full_name, org_id FROM users WHERE id = $1`, [dmId])
 
-    const dm = await queryOne<{ full_name: string }>(`SELECT full_name FROM users WHERE id = $1`, [dmId])
+    if (session.role === 'manager' && dmId === session.id) {
+      // DM self-submitted — notify leadership
+      const leaders = await query<{ id: string }>(`
+        SELECT id FROM users WHERE org_id = $1 AND is_active = TRUE AND role IN ('ops_manager', 'owner', 'developer')
+      `, [dm?.org_id])
+      if (leaders.length) {
+        sendPushToUsers(
+          leaders.map(l => l.id),
+          'Timecards Submitted',
+          `${session.fullName} has submitted timecards for ${periodLabel}. Ready for review.`,
+          'payroll'
+        ).catch(() => {})
+      }
+    } else {
+      sendPushToUser(dmId, 'Timecards Locked',
+        `Your timecards for ${periodLabel} have been locked by ${session.fullName}.`,
+        'payroll'
+      ).catch(() => {})
+    }
+
     return NextResponse.json({ ok: true, action: 'lock', dm: dm?.full_name })
   }
 

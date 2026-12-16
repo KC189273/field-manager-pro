@@ -456,12 +456,12 @@ export default function PayrollPage() {
                             <div className="space-y-2">
                               <div className="bg-blue-900/20 border border-blue-800/40 rounded-xl px-4 py-3">
                                 <p className="text-blue-300 text-xs font-medium">
-                                  Your timecards are unlocked. Review your team&apos;s hours, then lock when ready.
+                                  Your timecards are unlocked. Review your team&apos;s hours, then submit when ready.
                                 </p>
                               </div>
                               <button
                                 onClick={async () => {
-                                  if (!confirm('Lock your timecards for this period? You won\'t be able to edit after locking.')) return
+                                  if (!confirm('Submit your timecards? Leadership will be notified and you won\'t be able to edit after submitting.')) return
                                   await fetch('/api/payroll/lock', {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json' },
@@ -471,7 +471,7 @@ export default function PayrollPage() {
                                 }}
                                 className="w-full py-2.5 rounded-xl bg-green-700 hover:bg-green-600 text-white font-semibold text-sm transition-colors"
                               >
-                                Lock My Timecards
+                                Submit Timecards
                               </button>
                             </div>
                           ) : !myApproval && !isClosed ? (
@@ -481,7 +481,7 @@ export default function PayrollPage() {
                               <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                               </svg>
-                              Locked · {fmtDatetime(myApproval!.approved_at)}
+                              Submitted · {fmtDatetime(myApproval!.approved_at)}
                             </div>
                           )}
                         </div>

@@ -327,6 +327,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
+  // If stretch DM, get their reporting DM's email for coaching CC
+  let stretchManagerEmail: string | null = null
+  let stretchManagerId: string | null = null
+  if (isStretchDm) {
+    const mgr = await queryOne<{ id: string; email: string }>(`
+      SELECT u.id, u.email FROM users u
+      WHERE u.id = (SELECT manager_id FROM users WHERE id = $1)
+        AND u.is_active = TRUE
+    `, [session.id]).catch(() => null)
+    if (mgr) { stretchManagerEmail = mgr.email; stretchManagerId = mgr.id }
+  }
+
   try { await ensureTable() } catch { /* already exists */ }
   try { await ensureQuickColumns() } catch {}
 
@@ -482,6 +494,7 @@ export async function POST(req: NextRequest) {
       const freshUser = await query<{ email: string }>(`SELECT email FROM users WHERE id = $1`, [session.id])
       const dmEmail = freshUser[0]?.email ?? session.email
       const emailTo = [rdmEmail, dmEmail]
+      if (stretchManagerEmail && !emailTo.includes(stretchManagerEmail)) emailTo.push(stretchManagerEmail)
       const subjectLine = body.visit_type === 'quick_coaching'
         ? `Quick Visit w/ Coaching — ${body.store_address} — ${visitDate}`
         : `Quick Visit — ${body.store_address} — ${visitDate}`
@@ -492,6 +505,15 @@ export async function POST(req: NextRequest) {
         subject: subjectLine,
         html,
       }).catch(err => console.error('Quick visit email error:', err))
+
+      if (stretchManagerId) {
+        import('@/lib/apns').then(({ sendPushToUser }) =>
+          sendPushToUser(stretchManagerId!, 'Stretch DM Coaching Submitted',
+            `${session.fullName} submitted a ${body.visit_type === 'quick_coaching' ? 'quick visit w/ coaching' : 'quick visit'} at ${body.store_address}.`,
+            'store-visits'
+          )
+        ).catch(() => {})
+      }
     }
 
     // ── AI Coaching Grade (async — don't block submission) ──
@@ -712,13 +734,24 @@ export async function POST(req: NextRequest) {
       const freshUser = await query<{ email: string }>(`SELECT email FROM users WHERE id = $1`, [session.id])
       const dmEmail = freshUser[0]?.email ?? session.email
 
+      const remoteEmailTo = [rdmEmail, dmEmail]
+      if (stretchManagerEmail && !remoteEmailTo.includes(stretchManagerEmail)) remoteEmailTo.push(stretchManagerEmail)
       resend.emails.send({
         from: 'Field Manager Pro <noreply@fieldmanagerpro.app>',
-        to: [rdmEmail, dmEmail],
+        to: remoteEmailTo,
         cc: ['Shaun.Gephart@t-mobile.com'],
         subject: `Remote Coaching — ${body.store_address} — ${visitDate}`,
         html,
       }).catch(err => console.error('Remote coaching email error:', err))
+
+      if (stretchManagerId) {
+        import('@/lib/apns').then(({ sendPushToUser }) =>
+          sendPushToUser(stretchManagerId!, 'Stretch DM Coaching Submitted',
+            `${session.fullName} submitted a remote coaching at ${body.store_address}.`,
+            'store-visits'
+          )
+        ).catch(() => {})
+      }
     }
 
     // AI Coaching Grade (async)
@@ -834,6 +867,7 @@ export async function POST(req: NextRequest) {
     const freshUser = await query<{ email: string }>(`SELECT email FROM users WHERE id = $1`, [session.id])
     const to: string[] = [freshUser[0]?.email ?? session.email]
     if (rdmEmail) to.push(rdmEmail)
+    if (stretchManagerEmail && !to.includes(stretchManagerEmail)) to.push(stretchManagerEmail)
     const cc: string[] = []
     if (body.cc_emails) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -847,6 +881,15 @@ export async function POST(req: NextRequest) {
       subject: `DM Store Visit — ${body.store_address} — ${new Date(visit.submitted_at).toLocaleDateString('en-US', { timeZone: 'America/Chicago' })}`,
       html: buildEmailHtml({ ...body, submitted_at: visit.submitted_at, live_interaction_observed: live }),
     })
+
+    if (stretchManagerId) {
+      import('@/lib/apns').then(({ sendPushToUser }) =>
+        sendPushToUser(stretchManagerId!, 'Stretch DM Coaching Submitted',
+          `${session.fullName} submitted a store visit at ${body.store_address}.`,
+          'store-visits'
+        )
+      ).catch(() => {})
+    }
   } catch (err) {
     console.error('Visit email error:', err)
   }

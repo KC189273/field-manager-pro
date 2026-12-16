@@ -167,7 +167,7 @@ function TimecardsPage() {
   const [selectedUserId, setSelectedUserId] = useState<string>('')
 
   // Scheduled shifts (for missed shift flags)
-  const [scheduledShifts, setScheduledShifts] = useState<Array<{ employee_id: string; shift_date: string; start_time: string | null; end_time: string | null; store_address: string | null }>>([])
+  const [scheduledShifts, setScheduledShifts] = useState<Array<{ employee_id: string; shift_date: string; start_time: string | null; end_time: string | null; store_address: string | null; store_id: string | null }>>([])
 
   // OT Watch List
   const [otWatch, setOtWatch] = useState<Array<{ id: string; full_name: string; is_floater: boolean; worked_hours: number; scheduled_remaining: number; projected_hours: number }>>([])
@@ -537,10 +537,19 @@ function TimecardsPage() {
   function openAdd(day: Date) {
     const iso = day.toISOString().slice(0, 10)
     setAddForDay(day)
-    setAddIn(iso + 'T08:00')
-    setAddOut(iso + 'T17:00')
+    // Check if there's a scheduled shift for this day — use those times
+    const daySched = scheduledShifts.find(s => s.shift_date === iso)
+    if (daySched && daySched.start_time) {
+      const [sh, sm] = daySched.start_time.split(':').map(Number)
+      setAddIn(`${iso}T${String(sh).padStart(2,'0')}:${String(sm).padStart(2,'0')}`)
+    } else {
+      setAddIn(iso + 'T08:00')
+    }
+    // Clock-out defaults to EMPTY so the shift stays open
+    // DM can fill it in if they know the actual end time
+    setAddOut('')
     setAddNote('')
-    setAddStoreId('')
+    setAddStoreId(daySched?.store_id ?? '')
     if (!addStoresLoaded) {
       fetch('/api/checklist/stores').then(r => r.json()).then(d => {
         setAddStores(d.stores?.map((s: { id: string; address: string }) => ({ id: s.id, address: s.address })) ?? [])

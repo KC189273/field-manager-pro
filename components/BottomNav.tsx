@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState, useRef } from 'react'
+import { useAnalytics, trackEvent } from '@/lib/useAnalytics'
 
 type Role = 'employee' | 'manager' | 'ops_field_leader' | 'ops_manager' | 'owner' | 'sales_director' | 'developer' | 'customer' | 'barber' | 'shop_owner' | 'prospect'
 
@@ -94,6 +95,8 @@ const ALL_FEATURES: Feature[] = [
   { href: '/super-admin',     label: 'Super Admin',      short: 'Admin',     Icon: GearIcon,           show: r => r === 'developer' },
   { href: '/config',          label: 'Config',           short: 'Config',    Icon: GearIcon,           show: r => r === 'developer' },
   { href: '/admin/agents',    label: 'Agent Inbox',      short: 'Agents',    Icon: GearIcon,           show: r => r === 'developer' },
+  { href: '/brain',           label: 'Neural Mesh',      short: 'Brain',     Icon: GearIcon,           show: r => r === 'developer' },
+  { href: '/analytics',       label: 'Analytics',        short: 'Analytics', Icon: GearIcon,           show: r => r === 'developer' },
 ]
 
 // Default pinned tabs per role (all 4 slots customizable)
@@ -113,6 +116,7 @@ const DEFAULT_PINNED_TABS: Record<Role, string[]> = {
 
 export default function BottomNav() {
   const pathname = usePathname()
+  useAnalytics()
   const [role, setRole] = useState<Role | null>(null)
   const [isStretchDm, setIsStretchDm] = useState(false)
   const [pinnedHrefs, setPinnedHrefs] = useState<string[]>([])

@@ -6,6 +6,7 @@ import { getAccountSupportContext } from '@/lib/agents/tools/account-context'
 import { scrubPII } from '@/lib/agents/runtime/guardrails'
 import { sendPushToUser } from '@/lib/apns'
 import { sendEmail } from '@/lib/notifications'
+import { loadUserMemories, formatMemoriesForPrompt, touchMemories, extractAndSaveMemories } from '@/lib/user-memory'
 import * as fs from 'fs'
 import * as path from 'path'
 
@@ -34,7 +35,7 @@ function loadDocs(namespace: string): string {
     .join('\n\n---\n\n')
 }
 
-async function buildSystemPrompt(industry: string): Promise<string> {
+async function buildSystemPrompt(industry: string, memorySection: string = ''): Promise<string> {
   const verticalDocs = loadDocs(industry)
   const sharedDocs = loadDocs('shared')
 
@@ -169,7 +170,7 @@ ${verticalDocs}
 
 ${sharedDocs}
 ${learnedSection}
-${changelogSection}`
+${changelogSection}${memorySection}`
 }
 
 // GET: load conversation history
@@ -290,8 +291,19 @@ export async function POST(req: NextRequest) {
   const conv = await queryOne<{ industry: string }>('SELECT industry FROM support_conversations WHERE id = $1', [convId])
   const industry = conv?.industry ?? 'wireless_retail'
 
+  // Load user memories for personalized context
+  let memorySection = ''
+  let loadedMemoryIds: string[] = []
+  try {
+    const memories = await loadUserMemories(session.id)
+    if (memories.length) {
+      memorySection = formatMemoriesForPrompt(memories)
+      loadedMemoryIds = memories.map(m => m.id)
+    }
+  } catch { /* non-blocking */ }
+
   // Build messages for Claude
-  const systemPrompt = await buildSystemPrompt(industry)
+  const systemPrompt = await buildSystemPrompt(industry, memorySection)
   const claudeMessages: Anthropic.MessageParam[] = []
 
   for (const msg of history) {
@@ -347,6 +359,8 @@ export async function POST(req: NextRequest) {
   // Handle escalation
   if (parsed.escalate) {
     await escalateConversation(convId, parsed.escalation_reason || 'Agent determined escalation was needed.', session.fullName)
+    // Extract memories from escalated conversations too
+    extractAndSaveMemories(session.id, session.org_id ?? null, convId, history).catch(() => {})
     return NextResponse.json({ reply, escalated: true, resolved: false })
   }
 
@@ -371,8 +385,16 @@ export async function POST(req: NextRequest) {
       } catch { /* never block resolution */ }
     }
 
+    // Extract and save user memories from this conversation (async, non-blocking)
+    extractAndSaveMemories(session.id, session.org_id ?? null, convId, history).catch(() => {})
+    // Touch loaded memories to keep them fresh
+    touchMemories(loadedMemoryIds).catch(() => {})
+
     return NextResponse.json({ reply, escalated: false, resolved: true, showRating: true, conversationId: convId })
   }
+
+  // Touch loaded memories even on non-resolution turns
+  if (loadedMemoryIds.length) touchMemories(loadedMemoryIds).catch(() => {})
 
   return NextResponse.json({ reply, escalated: false, resolved: false, conversationId: convId })
 }

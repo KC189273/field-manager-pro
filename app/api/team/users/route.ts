@@ -45,9 +45,13 @@ export async function GET(req: NextRequest) {
   await query(`UPDATE users SET legal_name = full_name WHERE legal_name IS NULL`).catch(() => {})
 
   const orgFilter = await getOrgFilter(session)
-  const withPeers = new URL(req.url).searchParams.get('withPeers') === 'true'
+  const searchParams = new URL(req.url).searchParams
+  const withPeers = searchParams.get('withPeers') === 'true'
+  const includeInactive = searchParams.get('includeInactive') === 'true'
   const hiddenFilter = session.role === 'developer' ? '' : ' AND (u.is_hidden = FALSE OR u.is_hidden IS NULL)'
   const hiddenFilterNoAlias = session.role === 'developer' ? '' : ' AND (is_hidden = FALSE OR is_hidden IS NULL)'
+  const activeFilter = includeInactive ? '' : ' AND u.is_active = TRUE'
+  const activeFilterNoAlias = includeInactive ? '' : ' AND is_active = TRUE'
 
   const userCols = 'u.id, u.username, u.email, u.full_name, u.legal_name, u.role, u.is_active, u.is_terminated, u.manager_id, u.org_id, u.created_at, u.approval_status, u.created_by, u.avatar_key, u.temp_password, u.must_change_password, u.pay_type, u.is_floater, u.is_ops_collab, u.is_hidden, u.is_stretch_dm'
   const userColsNoAlias = 'id, username, email, full_name, legal_name, role, is_active, is_terminated, manager_id, org_id, created_at, approval_status, created_by, avatar_key, temp_password, must_change_password, pay_type, is_floater, is_ops_collab, is_hidden, is_stretch_dm'
@@ -57,7 +61,7 @@ export async function GET(req: NextRequest) {
     const orgClause = appendOrgFilter(orgFilter, params, 'u')
     const users = await query(
       `SELECT ${userCols}
-       FROM users u WHERE 1=1${orgClause}${hiddenFilter} ORDER BY u.role, u.full_name LIMIT 500`,
+       FROM users u WHERE 1=1${orgClause}${hiddenFilter}${activeFilter} ORDER BY u.role, u.full_name LIMIT 500`,
       params
     )
     return NextResponse.json({ users: await addAvatarUrls(users as Record<string, unknown>[]) })
@@ -68,7 +72,7 @@ export async function GET(req: NextRequest) {
     const orgClause = appendOrgFilter(orgFilter, params, 'u')
     const users = await query(
       `SELECT ${userCols}
-       FROM users u WHERE 1=1${orgClause}${hiddenFilter} ORDER BY u.role, u.full_name LIMIT 500`,
+       FROM users u WHERE 1=1${orgClause}${hiddenFilter}${activeFilter} ORDER BY u.role, u.full_name LIMIT 500`,
       params
     )
     return NextResponse.json({ users: await addAvatarUrls(users as Record<string, unknown>[]) })
@@ -77,7 +81,7 @@ export async function GET(req: NextRequest) {
   // Manager: their employees + peer DMs if withPeers=true + org-wide floaters for scheduling
   const employees = await query(
     `SELECT ${userColsNoAlias}
-     FROM users WHERE manager_id = $1 AND role = 'employee'${hiddenFilterNoAlias} ORDER BY full_name`,
+     FROM users WHERE manager_id = $1 AND role = 'employee'${hiddenFilterNoAlias}${activeFilterNoAlias} ORDER BY full_name`,
     [session.id]
   )
 

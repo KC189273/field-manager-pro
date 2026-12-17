@@ -118,7 +118,7 @@ export default function TeamPage() {
   const filteredUsers = roleFilter === 'all' ? searchFiltered : searchFiltered.filter(u => u.role === roleFilter)
 
   async function loadUsers() {
-    const res = await fetch('/api/team/users?withPeers=true')
+    const res = await fetch('/api/team/users?withPeers=true&includeInactive=true')
     if (res.ok) {
       const data = await res.json()
       setUsers(data.users)

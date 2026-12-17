@@ -39,17 +39,29 @@ export async function GET(req: NextRequest) {
     GROUP BY month ORDER BY month
   `)
 
-  // ── Active users (DAU/WAU/MAU from analytics_events) ──
+  // ── Active users (DAU/WAU/MAU from ALL activity: shifts, visits, chats, conversations, tasks, analytics) ──
   const activeUsers = await queryOne<{ dau: number; wau: number; mau: number }>(`
+    WITH all_activity AS (
+      SELECT user_id, clock_in_at AS ts FROM shifts WHERE clock_in_at IS NOT NULL
+      UNION ALL
+      SELECT submitted_by_id, submitted_at FROM dm_store_visits WHERE submitted_at IS NOT NULL
+      UNION ALL
+      SELECT user_id, created_at FROM support_conversations
+      UNION ALL
+      SELECT sender_id, created_at FROM chat_messages
+      UNION ALL
+      SELECT created_by, created_at FROM tasks WHERE created_by IS NOT NULL
+      UNION ALL
+      SELECT user_id, created_at FROM analytics_events
+    )
     SELECT
-      COUNT(DISTINCT user_id) FILTER (WHERE created_at >= CURRENT_DATE)::int AS dau,
-      COUNT(DISTINCT user_id) FILTER (WHERE created_at >= CURRENT_DATE - INTERVAL '7 days')::int AS wau,
-      COUNT(DISTINCT user_id) FILTER (WHERE created_at >= CURRENT_DATE - INTERVAL '30 days')::int AS mau
-    FROM analytics_events
-    ${orgId ? `WHERE org_id = '${orgId.replace(/'/g, "''")}'` : ''}
+      COUNT(DISTINCT user_id) FILTER (WHERE ts >= CURRENT_DATE)::int AS dau,
+      COUNT(DISTINCT user_id) FILTER (WHERE ts >= CURRENT_DATE - INTERVAL '7 days')::int AS wau,
+      COUNT(DISTINCT user_id) FILTER (WHERE ts >= CURRENT_DATE - INTERVAL '30 days')::int AS mau
+    FROM all_activity
   `)
 
-  // ── Feature usage (top pages from analytics) ──
+  // ── Feature usage (top pages from analytics events) ──
   const featureUsage = await query<{ feature: string; users: number; views: number }>(`
     SELECT
       event_name AS feature,
@@ -109,13 +121,76 @@ export async function GET(req: NextRequest) {
 
   const totalFeatures = await queryOne<{ count: number }>(`SELECT COUNT(*)::int AS count FROM app_changelog`)
 
-  // ── Daily active trend (last 30 days) ──
+  // ── Daily active trend (last 90 days from all activity sources) ──
   const dailyActive = await query<{ day: string; count: number }>(`
-    SELECT created_at::date::text AS day, COUNT(DISTINCT user_id)::int AS count
-    FROM analytics_events
-    WHERE created_at >= CURRENT_DATE - INTERVAL '30 days'
+    WITH all_activity AS (
+      SELECT user_id, clock_in_at::date AS d FROM shifts WHERE clock_in_at >= CURRENT_DATE - INTERVAL '90 days'
+      UNION ALL
+      SELECT submitted_by_id, submitted_at::date FROM dm_store_visits WHERE submitted_at >= CURRENT_DATE - INTERVAL '90 days'
+      UNION ALL
+      SELECT user_id, created_at::date FROM support_conversations WHERE created_at >= CURRENT_DATE - INTERVAL '90 days'
+      UNION ALL
+      SELECT sender_id, created_at::date FROM chat_messages WHERE created_at >= CURRENT_DATE - INTERVAL '90 days'
+      UNION ALL
+      SELECT user_id, created_at::date FROM analytics_events WHERE created_at >= CURRENT_DATE - INTERVAL '90 days'
+    )
+    SELECT d::text AS day, COUNT(DISTINCT user_id)::int AS count
+    FROM all_activity
+    WHERE d >= CURRENT_DATE - INTERVAL '90 days'
+    GROUP BY d ORDER BY d
+  `)
+
+  // ── Weekly active trend (historical, all time) ──
+  const weeklyActive = await query<{ week: string; count: number }>(`
+    WITH all_activity AS (
+      SELECT user_id, DATE_TRUNC('week', clock_in_at)::date AS w FROM shifts WHERE clock_in_at IS NOT NULL
+      UNION ALL
+      SELECT submitted_by_id, DATE_TRUNC('week', submitted_at)::date FROM dm_store_visits WHERE submitted_at IS NOT NULL
+      UNION ALL
+      SELECT user_id, DATE_TRUNC('week', created_at)::date FROM support_conversations
+      UNION ALL
+      SELECT sender_id, DATE_TRUNC('week', created_at)::date FROM chat_messages
+    )
+    SELECT w::text AS week, COUNT(DISTINCT user_id)::int AS count
+    FROM all_activity
+    GROUP BY w ORDER BY w
+  `)
+
+  // ── Monthly active users (historical) ──
+  const monthlyActive = await query<{ month: string; count: number }>(`
+    WITH all_activity AS (
+      SELECT user_id, DATE_TRUNC('month', clock_in_at) AS m FROM shifts WHERE clock_in_at IS NOT NULL
+      UNION ALL
+      SELECT submitted_by_id, DATE_TRUNC('month', submitted_at) FROM dm_store_visits WHERE submitted_at IS NOT NULL
+      UNION ALL
+      SELECT user_id, DATE_TRUNC('month', created_at) FROM support_conversations
+      UNION ALL
+      SELECT sender_id, DATE_TRUNC('month', created_at) FROM chat_messages
+      UNION ALL
+      SELECT created_by, DATE_TRUNC('month', created_at) FROM tasks WHERE created_by IS NOT NULL
+    )
+    SELECT TO_CHAR(m, 'YYYY-MM') AS month, COUNT(DISTINCT user_id)::int AS count
+    FROM all_activity
+    GROUP BY month ORDER BY month
+  `)
+
+  // ── Avg daily shifts (operational engagement) ──
+  const avgDailyShifts = await queryOne<{ avg_daily: number }>(`
+    SELECT ROUND(AVG(cnt))::int AS avg_daily FROM (
+      SELECT clock_in_at::date AS d, COUNT(*)::int AS cnt
+      FROM shifts
+      WHERE clock_in_at >= CURRENT_DATE - INTERVAL '30 days'
+      GROUP BY d
+    ) sub
+  `)
+
+  // ── Store visit frequency (visits per week, last 12 weeks) ──
+  const visitFrequency = await query<{ week: string; count: number }>(`
+    SELECT DATE_TRUNC('week', submitted_at)::date::text AS week, COUNT(*)::int AS count
+    FROM dm_store_visits
+    WHERE submitted_at >= CURRENT_DATE - INTERVAL '84 days'
     ${orgId ? `AND org_id = '${orgId.replace(/'/g, "''")}'` : ''}
-    GROUP BY day ORDER BY day
+    GROUP BY week ORDER BY week
   `)
 
   return NextResponse.json({
@@ -130,6 +205,10 @@ export async function GET(req: NextRequest) {
     featuresShipped,
     totalFeatures: totalFeatures?.count ?? 0,
     dailyActive,
+    weeklyActive,
+    monthlyActive,
+    avgDailyShifts: avgDailyShifts?.avg_daily ?? 0,
+    visitFrequency,
   })
   } catch (err) {
     console.error('Analytics report error:', err)
@@ -249,10 +328,13 @@ export async function POST(req: NextRequest) {
     <!-- Operational Metrics -->
     <h2 style="font-size:14px;color:#7c3aed;text-transform:uppercase;letter-spacing:1px;margin:24px 0 12px;border-bottom:1px solid #e5e7eb;padding-bottom:8px">Operational Metrics</h2>
     <table style="width:100%;border-collapse:separate;border-spacing:8px"><tr>
-      ${emailStatCard('Store Visits', data.ops?.total_visits ?? 0, '#059669')}
-      ${emailStatCard('Shifts Logged', data.ops?.total_shifts ?? 0, '#059669')}
+      ${emailStatCard('Store Visits', (data.ops?.total_visits ?? 0).toLocaleString(), '#059669')}
+      ${emailStatCard('Shifts Logged', (data.ops?.total_shifts ?? 0).toLocaleString(), '#059669')}
+      ${emailStatCard('Avg Shifts/Day', data.avgDailyShifts ?? 0, '#059669')}
+    </tr><tr>
       ${emailStatCard('Coaching (Month)', data.ops?.coaching_this_month ?? 0, '#ec4899')}
       ${emailStatCard('Features Shipped', data.totalFeatures ?? 0, '#f59e0b')}
+      ${emailStatCard('AI Memories', data.memoryStats?.total_memories ?? 0, '#ec4899')}
     </tr></table>
 
     <!-- AI Assistant -->
@@ -291,13 +373,29 @@ export async function POST(req: NextRequest) {
       '#f59e0b'
     )}
 
+    <!-- Monthly Active Users -->
+    <h2 style="font-size:14px;color:#7c3aed;text-transform:uppercase;letter-spacing:1px;margin:24px 0 12px;border-bottom:1px solid #e5e7eb;padding-bottom:8px">Monthly Active Users</h2>
+    ${emailSparkBars(
+      (data.monthlyActive || []).map((m: { month: string; count: number }) => ({ label: m.month.slice(5), value: m.count })),
+      Math.max(...(data.monthlyActive || []).map((m: { count: number }) => m.count), 1),
+      '#8b5cf6'
+    )}
+
     <!-- Daily Active Trend -->
-    <h2 style="font-size:14px;color:#7c3aed;text-transform:uppercase;letter-spacing:1px;margin:24px 0 12px;border-bottom:1px solid #e5e7eb;padding-bottom:8px">Daily Active Users (30 Days)</h2>
+    <h2 style="font-size:14px;color:#7c3aed;text-transform:uppercase;letter-spacing:1px;margin:24px 0 12px;border-bottom:1px solid #e5e7eb;padding-bottom:8px">Daily Active Users (90 Days)</h2>
     ${(data.dailyActive || []).length > 0 ? emailSparkBars(
-      (data.dailyActive || []).map((d: { day: string; count: number }) => ({ label: d.day.slice(5), value: d.count })),
+      (data.dailyActive || []).slice(-30).map((d: { day: string; count: number }) => ({ label: d.day.slice(5), value: d.count })),
       Math.max(...(data.dailyActive || []).map((d: { count: number }) => d.count), 1),
       '#2563eb'
-    ) : '<p style="color:#9ca3af;font-size:13px">Tracking just started — trend data populating</p>'}
+    ) : '<p style="color:#9ca3af;font-size:13px">No activity data</p>'}
+
+    <!-- Store Visit Frequency -->
+    <h2 style="font-size:14px;color:#7c3aed;text-transform:uppercase;letter-spacing:1px;margin:24px 0 12px;border-bottom:1px solid #e5e7eb;padding-bottom:8px">Store Visits per Week (12 Weeks)</h2>
+    ${emailSparkBars(
+      (data.visitFrequency || []).map((v: { week: string; count: number }) => ({ label: v.week.slice(5), value: v.count })),
+      Math.max(...(data.visitFrequency || []).map((v: { count: number }) => v.count), 1),
+      '#ec4899'
+    )}
 
     <!-- What's Next -->
     <div style="background:#f0fdf4;border-left:4px solid #059669;padding:16px 20px;border-radius:0 8px 8px 0;margin-top:24px">

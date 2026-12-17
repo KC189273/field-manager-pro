@@ -14,6 +14,10 @@ interface ReportData {
   featuresShipped: { month: string; count: number }[]
   totalFeatures: number
   dailyActive: { day: string; count: number }[]
+  weeklyActive: { week: string; count: number }[]
+  monthlyActive: { month: string; count: number }[]
+  avgDailyShifts: number
+  visitFrequency: { week: string; count: number }[]
 }
 
 function roleLabel(r: string) {
@@ -163,9 +167,10 @@ export default function AnalyticsPage() {
         {/* Operational Metrics */}
         <section>
           <h2 className="text-gray-400 text-xs uppercase tracking-wider font-mono mb-4">Operational Metrics</h2>
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-            <StatCard label="Store Visits" value={data.ops?.total_visits ?? 0} sub="All time" color="green" />
-            <StatCard label="Shifts Logged" value={data.ops?.total_shifts ?? 0} sub="All time" color="green" />
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+            <StatCard label="Store Visits" value={(data.ops?.total_visits ?? 0).toLocaleString()} sub="All time" color="green" />
+            <StatCard label="Shifts Logged" value={(data.ops?.total_shifts ?? 0).toLocaleString()} sub="All time" color="green" />
+            <StatCard label="Avg Shifts/Day" value={data.avgDailyShifts ?? 0} sub="Last 30 days" color="green" />
             <StatCard label="Coaching This Month" value={data.ops?.coaching_this_month ?? 0} color="pink" />
             <StatCard label="Features Shipped" value={data.totalFeatures} sub={`${data.featuresShipped.length} months of dev`} color="amber" />
             <StatCard label="AI Memories" value={data.memoryStats?.total_memories ?? 0} sub={`${data.memoryStats?.users_with_memories ?? 0} users`} color="pink" />
@@ -183,19 +188,60 @@ export default function AnalyticsPage() {
           </div>
         </section>
 
+        {/* Daily Active Users (90 days) */}
+        <section>
+          <h2 className="text-gray-400 text-xs uppercase tracking-wider font-mono mb-4">Daily Active Users (90 Days)</h2>
+          <div className="bg-gray-900/40 border border-gray-800 rounded-xl p-5">
+            {data.dailyActive.length > 0 ? (
+              <>
+                <SparkLine data={data.dailyActive.map(d => d.count)} color="#3b82f6" />
+                <div className="flex justify-between text-xs text-gray-500 mt-2">
+                  <span>{data.dailyActive[0]?.day}</span>
+                  <span>Peak: {Math.max(...data.dailyActive.map(d => d.count))} users</span>
+                  <span>{data.dailyActive[data.dailyActive.length - 1]?.day}</span>
+                </div>
+              </>
+            ) : (
+              <p className="text-gray-600 text-sm">No activity data</p>
+            )}
+          </div>
+        </section>
+
         <div className="grid md:grid-cols-2 gap-8">
-          {/* User Growth */}
+          {/* Monthly Active Users (historical) */}
           <section>
-            <h2 className="text-gray-400 text-xs uppercase tracking-wider font-mono mb-4">User Growth</h2>
+            <h2 className="text-gray-400 text-xs uppercase tracking-wider font-mono mb-4">Monthly Active Users</h2>
+            <div className="bg-gray-900/40 border border-gray-800 rounded-xl p-5">
+              {(data.monthlyActive || []).length > 0 ? (
+                <>
+                  <SparkLine data={data.monthlyActive.map(m => m.count)} color="#8b5cf6" />
+                  <div className="mt-4 space-y-1">
+                    {data.monthlyActive.map(m => (
+                      <div key={m.month} className="flex justify-between text-xs">
+                        <span className="text-gray-500">{m.month}</span>
+                        <span className="text-violet-400 font-mono">{m.count} users</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p className="text-gray-600 text-sm">No data</p>
+              )}
+            </div>
+          </section>
+
+          {/* User Growth (new signups per month) */}
+          <section>
+            <h2 className="text-gray-400 text-xs uppercase tracking-wider font-mono mb-4">User Growth (New Signups)</h2>
             <div className="bg-gray-900/40 border border-gray-800 rounded-xl p-5">
               {data.userGrowth.length > 0 ? (
                 <>
-                  <SparkLine data={data.userGrowth.map(g => g.count)} />
+                  <SparkLine data={data.userGrowth.map(g => g.count)} color="#10b981" />
                   <div className="mt-4 space-y-1">
-                    {data.userGrowth.slice(-6).map(g => (
+                    {data.userGrowth.map(g => (
                       <div key={g.month} className="flex justify-between text-xs">
                         <span className="text-gray-500">{g.month}</span>
-                        <span className="text-gray-300 font-mono">{g.count} new</span>
+                        <span className="text-green-400 font-mono">+{g.count} new</span>
                       </div>
                     ))}
                   </div>
@@ -217,9 +263,28 @@ export default function AnalyticsPage() {
             </div>
           </section>
 
+          {/* Store Visit Frequency (weekly) */}
+          <section>
+            <h2 className="text-gray-400 text-xs uppercase tracking-wider font-mono mb-4">Store Visits per Week (12 Weeks)</h2>
+            <div className="bg-gray-900/40 border border-gray-800 rounded-xl p-5">
+              {(data.visitFrequency || []).length > 0 ? (
+                <>
+                  <SparkLine data={data.visitFrequency.map(v => v.count)} color="#ec4899" />
+                  <div className="flex justify-between text-xs text-gray-500 mt-2">
+                    <span>{data.visitFrequency[0]?.week}</span>
+                    <span>Avg: {Math.round(data.visitFrequency.reduce((a, v) => a + v.count, 0) / data.visitFrequency.length)}/week</span>
+                    <span>{data.visitFrequency[data.visitFrequency.length - 1]?.week}</span>
+                  </div>
+                </>
+              ) : (
+                <p className="text-gray-600 text-sm">No visit data</p>
+              )}
+            </div>
+          </section>
+
           {/* Feature Usage */}
           <section>
-            <h2 className="text-gray-400 text-xs uppercase tracking-wider font-mono mb-4">Top Features (30 days)</h2>
+            <h2 className="text-gray-400 text-xs uppercase tracking-wider font-mono mb-4">Top Features (30 Days)</h2>
             <div className="bg-gray-900/40 border border-gray-800 rounded-xl p-5">
               {data.featureUsage.length > 0 ? (
                 <MiniBar
@@ -227,33 +292,34 @@ export default function AnalyticsPage() {
                   maxVal={data.featureUsage[0]?.views || 1}
                 />
               ) : (
-                <p className="text-gray-600 text-sm">Analytics tracking just started — data will populate as users navigate the app</p>
+                <p className="text-gray-600 text-sm">Page view tracking just launched — data will populate as users navigate</p>
               )}
             </div>
           </section>
 
-          {/* Daily Active Trend */}
+          {/* Weekly Active Trend */}
           <section>
-            <h2 className="text-gray-400 text-xs uppercase tracking-wider font-mono mb-4">Daily Active Users (30 days)</h2>
+            <h2 className="text-gray-400 text-xs uppercase tracking-wider font-mono mb-4">Weekly Active Users (All Time)</h2>
             <div className="bg-gray-900/40 border border-gray-800 rounded-xl p-5">
-              {data.dailyActive.length > 0 ? (
+              {(data.weeklyActive || []).length > 0 ? (
                 <>
-                  <SparkLine data={data.dailyActive.map(d => d.count)} color="#3b82f6" />
+                  <SparkLine data={data.weeklyActive.map(w => w.count)} color="#6366f1" />
                   <div className="flex justify-between text-xs text-gray-500 mt-2">
-                    <span>{data.dailyActive[0]?.day}</span>
-                    <span>{data.dailyActive[data.dailyActive.length - 1]?.day}</span>
+                    <span>{data.weeklyActive[0]?.week}</span>
+                    <span>Peak: {Math.max(...data.weeklyActive.map(w => w.count))} users</span>
+                    <span>{data.weeklyActive[data.weeklyActive.length - 1]?.week}</span>
                   </div>
                 </>
               ) : (
-                <p className="text-gray-600 text-sm">Collecting data — trend will appear after a few days</p>
+                <p className="text-gray-600 text-sm">No data</p>
               )}
             </div>
           </section>
         </div>
 
-        {/* Features shipped timeline */}
+        {/* Product Velocity */}
         <section>
-          <h2 className="text-gray-400 text-xs uppercase tracking-wider font-mono mb-4">Product Velocity</h2>
+          <h2 className="text-gray-400 text-xs uppercase tracking-wider font-mono mb-4">Product Velocity (Features Shipped per Month)</h2>
           <div className="bg-gray-900/40 border border-gray-800 rounded-xl p-5">
             {data.featuresShipped.length > 0 ? (
               <div className="flex items-end gap-2 h-32">

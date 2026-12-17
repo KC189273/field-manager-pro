@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getSession } from '@/lib/auth'
 import { query, queryOne } from '@/lib/db'
-import { getOrgFilter, appendOrgFilter } from '@/lib/org'
+import { getOrgFilter } from '@/lib/org'
 
 // GET — load all users as brain nodes + their relationships + memory counts
 export async function GET(req: NextRequest) {
@@ -10,13 +10,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
+  try {
   const orgFilter = await getOrgFilter(session)
-  const params: unknown[] = []
-  let orgWhere = ''
-  if (orgFilter.filterByOrg && orgFilter.orgId) {
-    params.push(orgFilter.orgId)
-    orgWhere = ` AND u.org_id = $${params.length}`
-  }
+  const orgId = orgFilter.orgId
+
+  // Inline org filter to avoid prepared statement issues with pooler
+  const orgWhere = orgId ? ` AND u.org_id = '${orgId.replace(/'/g, "''")}'` : ''
 
   // Get all active users with memory counts, conversation counts, and last activity
   const nodes = await query<{
@@ -35,7 +34,7 @@ export async function GET(req: NextRequest) {
       u.manager_id,
       COALESCE(m.cnt, 0)::int AS memory_count,
       COALESCE(c.cnt, 0)::int AS conversation_count,
-      GREATEST(c.last_conv, ae.last_event)::text AS last_active
+      COALESCE(c.last_conv, ae.last_event)::text AS last_active
     FROM users u
     LEFT JOIN (
       SELECT user_id, COUNT(*) AS cnt FROM user_memories GROUP BY user_id
@@ -50,7 +49,7 @@ export async function GET(req: NextRequest) {
       AND (u.is_hidden = FALSE OR u.is_hidden IS NULL)
       ${orgWhere}
     ORDER BY u.full_name
-  `, params)
+  `)
 
   // Build edges from manager relationships
   const edges = nodes
@@ -58,6 +57,10 @@ export async function GET(req: NextRequest) {
     .map(n => ({ source: n.manager_id, target: n.id }))
 
   return NextResponse.json({ nodes, edges })
+  } catch (err) {
+    console.error('Brain API error:', err)
+    return NextResponse.json({ error: String(err) }, { status: 500 })
+  }
 }
 
 // GET /api/brain?userId=xxx — load a specific user's memory bank

@@ -9,6 +9,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
+  try {
   const orgFilter = await getOrgFilter(session)
   const orgId = orgFilter.orgId
 
@@ -63,6 +64,7 @@ export async function GET(req: NextRequest) {
   `)
 
   // ── Operational metrics ──
+  // Note: shifts table has no org_id column — count all shifts
   const ops = await queryOne<{
     total_visits: number
     total_shifts: number
@@ -72,7 +74,7 @@ export async function GET(req: NextRequest) {
   }>(`
     SELECT
       (SELECT COUNT(*)::int FROM dm_store_visits ${orgId ? `WHERE org_id = '${orgId.replace(/'/g, "''")}'` : ''}) AS total_visits,
-      (SELECT COUNT(*)::int FROM shifts ${orgId ? `WHERE org_id = '${orgId.replace(/'/g, "''")}'` : ''}) AS total_shifts,
+      (SELECT COUNT(*)::int FROM shifts) AS total_shifts,
       (SELECT COUNT(*)::int FROM support_conversations ${orgId ? `WHERE org_id = '${orgId.replace(/'/g, "''")}'` : ''}) AS total_conversations,
       (SELECT COUNT(*)::int FROM support_conversations WHERE status = 'escalated' ${orgId ? `AND org_id = '${orgId.replace(/'/g, "''")}'` : ''}) AS total_escalations,
       (SELECT COUNT(*)::int FROM dm_store_visits WHERE submitted_at >= DATE_TRUNC('month', CURRENT_DATE) ${orgId ? `AND org_id = '${orgId.replace(/'/g, "''")}'` : ''}) AS coaching_this_month
@@ -128,6 +130,10 @@ export async function GET(req: NextRequest) {
     totalFeatures: totalFeatures?.count ?? 0,
     dailyActive,
   })
+  } catch (err) {
+    console.error('Analytics report error:', err)
+    return NextResponse.json({ error: String(err) }, { status: 500 })
+  }
 }
 
 // POST — generate AI investor email

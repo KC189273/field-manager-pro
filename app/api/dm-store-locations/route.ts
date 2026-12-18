@@ -90,10 +90,11 @@ export async function GET(req: NextRequest) {
 
   // Helper: attach hours to locations
   type HoursRow = { store_id: string; day_of_week: number; open_time: string | null; close_time: string | null; is_closed: boolean }
+  type ClosureRow = { store_id: string; closure_date: string; reason: string | null; closed_by_name: string | null }
   async function attachHours(locations: StoreRow[]) {
-    if (!locations.length) return locations.map(l => ({ ...l, hours: [], closed_today: false }))
+    if (!locations.length) return locations.map(l => ({ ...l, hours: [], closed_today: false, closures: [] }))
     const ids = locations.map(l => l.id)
-    const [hours, closures] = await Promise.all([
+    const [hours, closures, upcomingClosures] = await Promise.all([
       query<HoursRow>(
         `SELECT store_id, day_of_week, open_time::text, close_time::text, is_closed FROM store_hours WHERE store_id = ANY($1) ORDER BY day_of_week`,
         [ids]
@@ -102,6 +103,10 @@ export async function GET(req: NextRequest) {
         `SELECT store_id, reason FROM store_closures WHERE store_id = ANY($1) AND closure_date = CURRENT_DATE`,
         [ids]
       ).catch(() => [] as { store_id: string; reason: string | null }[]),
+      query<ClosureRow>(
+        `SELECT store_id, closure_date::text, reason, closed_by_name FROM store_closures WHERE store_id = ANY($1) AND closure_date >= CURRENT_DATE ORDER BY closure_date`,
+        [ids]
+      ).catch(() => [] as ClosureRow[]),
     ])
     const byStore = new Map<string, HoursRow[]>()
     for (const h of hours) {
@@ -109,7 +114,12 @@ export async function GET(req: NextRequest) {
       byStore.get(h.store_id)!.push(h)
     }
     const closedToday = new Set(closures.map(c => c.store_id))
-    return locations.map(l => ({ ...l, hours: byStore.get(l.id) ?? [], closed_today: closedToday.has(l.id) }))
+    const closuresByStore = new Map<string, ClosureRow[]>()
+    for (const c of upcomingClosures) {
+      if (!closuresByStore.has(c.store_id)) closuresByStore.set(c.store_id, [])
+      closuresByStore.get(c.store_id)!.push(c)
+    }
+    return locations.map(l => ({ ...l, hours: byStore.get(l.id) ?? [], closed_today: closedToday.has(l.id), closures: closuresByStore.get(l.id) ?? [] }))
   }
 
   // Stretch DM employees see their DM's assigned stores
@@ -240,10 +250,10 @@ export async function PATCH(req: NextRequest) {
 
   const body = await req.json()
 
-  // Managers can update employee_capacity only on their assigned stores
+  // Managers can update employee_capacity and manage closures on their assigned stores
   if (session.role === 'manager') {
-    const { id, employee_capacity } = body
-    if (!id || employee_capacity === undefined || Array.isArray(body.ids)) {
+    const { id } = body
+    if (!id || Array.isArray(body.ids)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     const assigned = await query<{ store_location_id: string }>(
@@ -251,8 +261,29 @@ export async function PATCH(req: NextRequest) {
       [session.id, id]
     )
     if (assigned.length === 0) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-    await query(`UPDATE dm_store_locations SET employee_capacity = $1 WHERE id = $2`, [employee_capacity, id])
-    return NextResponse.json({ ok: true })
+
+    // Handle closure
+    if (body.closureDate) {
+      if (body.reopenDate) {
+        await query(`DELETE FROM store_closures WHERE store_id = $1 AND closure_date = $2`, [id, body.reopenDate])
+      } else {
+        await query(
+          `INSERT INTO store_closures (store_id, closure_date, reason, closed_by, closed_by_name)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (store_id, closure_date) DO UPDATE SET reason = $3`,
+          [id, body.closureDate, body.closureReason || 'Temporarily closed', session.id, session.fullName]
+        )
+      }
+      return NextResponse.json({ ok: true })
+    }
+
+    // Handle employee_capacity
+    if (body.employee_capacity !== undefined) {
+      await query(`UPDATE dm_store_locations SET employee_capacity = $1 WHERE id = $2`, [body.employee_capacity, id])
+      return NextResponse.json({ ok: true })
+    }
+
+    return NextResponse.json({ error: 'No valid update provided' }, { status: 400 })
   }
 
   if (!canManage(session.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })

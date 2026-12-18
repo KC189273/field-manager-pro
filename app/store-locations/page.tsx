@@ -19,6 +19,12 @@ interface StoreHours {
   is_closed: boolean
 }
 
+interface StoreClosure {
+  closure_date: string
+  reason: string | null
+  closed_by_name: string | null
+}
+
 interface Store {
   id: string
   address: string
@@ -31,6 +37,7 @@ interface Store {
   geofence_radius_ft: number | null
   hours: StoreHours[]
   closed_today: boolean
+  closures: StoreClosure[]
   created_at: string
 }
 
@@ -98,6 +105,12 @@ export default function StoreLocationsPage() {
   const [editError, setEditError] = useState('')
   const [geocoding, setGeocoding] = useState(false)
 
+  // Closure modal
+  const [closureStore, setClosureStore] = useState<Store | null>(null)
+  const [closureDate, setClosureDate] = useState('')
+  const [closureReason, setClosureReason] = useState('')
+  const [closureSaving, setClosureSaving] = useState(false)
+
   useEffect(() => {
     fetch('/api/auth/me').then(r => r.json()).then(setSession)
   }, [])
@@ -120,6 +133,8 @@ export default function StoreLocationsPage() {
   }, [session, loadStores])
 
   const canManage = session && (session.role === 'owner' || session.role === 'sales_director' || session.role === 'ops_manager' || session.role === 'developer')
+  const isDM = session?.role === 'manager'
+  const canView = canManage || isDM
 
   async function handleAdd() {
     if (!addAddress.trim()) { setAddError('Address is required.'); return }
@@ -261,12 +276,36 @@ export default function StoreLocationsPage() {
   }
 
   if (!session) return <div className="min-h-screen bg-gray-950" />
-  if (!canManage) return (
+  if (!canView) return (
     <div className="min-h-screen bg-gray-950 flex items-center justify-center">
       <NavBar role={session.role} fullName={session.fullName} />
       <p className="text-gray-500">Access denied.</p>
     </div>
   )
+
+  async function addClosure() {
+    if (!closureStore || !closureDate) return
+    setClosureSaving(true)
+    await fetch('/api/dm-store-locations', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: closureStore.id, closureDate, closureReason: closureReason || 'Closed' }),
+    })
+    setClosureStore(null)
+    setClosureDate('')
+    setClosureReason('')
+    setClosureSaving(false)
+    loadStores()
+  }
+
+  async function removeClosure(storeId: string, date: string) {
+    await fetch('/api/dm-store-locations', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: storeId, closureDate: true, reopenDate: date }),
+    })
+    loadStores()
+  }
 
   const filtered = stores.filter(s =>
     !search || s.address.toLowerCase().includes(search.toLowerCase())
@@ -286,11 +325,13 @@ export default function StoreLocationsPage() {
             <h1 className="text-xl font-bold text-white">Store Locations</h1>
             <p className="text-xs text-gray-500 mt-0.5">{stores.filter(s => s.active).length} active stores</p>
           </div>
-          <button onClick={() => { setAddOpen(true); setAddError('') }}
-            className="flex items-center gap-1.5 bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold px-4 py-2 rounded-xl transition-colors shrink-0">
-            <span className="text-base leading-none">+</span>
-            <span>Add Store</span>
-          </button>
+          {canManage && (
+            <button onClick={() => { setAddOpen(true); setAddError('') }}
+              className="flex items-center gap-1.5 bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold px-4 py-2 rounded-xl transition-colors shrink-0">
+              <span className="text-base leading-none">+</span>
+              <span>Add Store</span>
+            </button>
+          )}
         </div>
 
         {/* Search + Bulk Geocode */}
@@ -302,7 +343,7 @@ export default function StoreLocationsPage() {
             <input type="text" placeholder="Search stores..." value={search} onChange={e => setSearch(e.target.value)}
               className="w-full bg-gray-900 border border-gray-800 rounded-2xl pl-10 pr-4 py-3 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-violet-600" />
           </div>
-          {missingCoords > 0 && (
+          {canManage && missingCoords > 0 && (
             <button onClick={bulkGeocode}
               className="flex items-center gap-1.5 bg-amber-600/20 hover:bg-amber-600/30 border border-amber-600/40 text-amber-400 text-xs font-semibold px-3 py-2 rounded-xl transition-colors shrink-0">
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -386,18 +427,44 @@ export default function StoreLocationsPage() {
                         >
                           {store.closed_today ? 'Reopen' : 'Close Today'}
                         </button>
-                        <button onClick={() => openEdit(store)} className="text-gray-500 hover:text-gray-300 transition-colors p-1">
-                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                          </svg>
+                        <button
+                          onClick={() => { setClosureStore(store); setClosureDate(''); setClosureReason('') }}
+                          className="text-xs font-semibold text-amber-400 hover:text-amber-300 transition-colors p-1"
+                          title="Schedule a closure"
+                        >
+                          + Closure
                         </button>
-                        <button onClick={() => toggleActive(store)} className="text-gray-500 hover:text-red-400 transition-colors p-1" title="Deactivate">
-                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
-                          </svg>
-                        </button>
+                        {canManage && (
+                          <>
+                            <button onClick={() => openEdit(store)} className="text-gray-500 hover:text-gray-300 transition-colors p-1">
+                              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                              </svg>
+                            </button>
+                            <button onClick={() => toggleActive(store)} className="text-gray-500 hover:text-red-400 transition-colors p-1" title="Deactivate">
+                              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                              </svg>
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
+                    {/* Upcoming closures */}
+                    {(store.closures ?? []).length > 0 && (
+                      <div className="mt-2 pt-2 border-t border-gray-800">
+                        <p className="text-[10px] text-gray-600 uppercase tracking-wider mb-1">Upcoming Closures</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {store.closures.map(c => (
+                            <span key={c.closure_date} className="inline-flex items-center gap-1 bg-red-500/10 border border-red-500/20 text-red-400 text-xs px-2 py-0.5 rounded-full">
+                              {new Date(c.closure_date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                              {c.reason && c.reason !== 'Closed' ? ` — ${c.reason}` : ''}
+                              <button onClick={() => removeClosure(store.id, c.closure_date)} className="text-red-400/60 hover:text-red-300 ml-0.5">&times;</button>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -590,6 +657,47 @@ export default function StoreLocationsPage() {
                   {saving ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Closure Modal */}
+      {closureStore && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={() => setClosureStore(null)}>
+          <div className="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-md p-6" onClick={e => e.stopPropagation()}>
+            <h3 className="text-white font-bold text-lg mb-1">Schedule Closure</h3>
+            <p className="text-gray-400 text-sm mb-4">{closureStore.address}</p>
+
+            <label className="block text-xs text-gray-500 mb-1">Date</label>
+            <input
+              type="date"
+              value={closureDate}
+              onChange={e => setClosureDate(e.target.value)}
+              min={new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })}
+              className="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 text-sm text-white mb-3 focus:outline-none focus:border-violet-600"
+            />
+
+            <label className="block text-xs text-gray-500 mb-1">Reason (optional)</label>
+            <input
+              type="text"
+              value={closureReason}
+              onChange={e => setClosureReason(e.target.value)}
+              placeholder="e.g. Christmas Day, Weather, Remodel"
+              className="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 text-sm text-white placeholder-gray-600 mb-4 focus:outline-none focus:border-violet-600"
+            />
+
+            <div className="flex gap-3">
+              <button onClick={() => setClosureStore(null)} className="flex-1 bg-gray-800 text-gray-400 py-2.5 rounded-xl text-sm font-semibold">
+                Cancel
+              </button>
+              <button
+                onClick={addClosure}
+                disabled={!closureDate || closureSaving}
+                className="flex-1 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white py-2.5 rounded-xl text-sm font-semibold transition-colors"
+              >
+                {closureSaving ? 'Saving...' : 'Add Closure'}
+              </button>
             </div>
           </div>
         </div>

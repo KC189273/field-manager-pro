@@ -71,7 +71,7 @@ const ALL_FEATURES: Feature[] = [
   { href: '/resources',       label: 'Resources',        short: 'Resources', Icon: ResourcesIcon,      show: isProspectOrRetail },
   { href: '/commissions',     label: 'Commissions Estimator', short: 'Comm.',  Icon: ServiceIcon,        show: isProspectOrRetail },
   { href: '/service-analysis',label: 'Service Analysis', short: 'Service',   Icon: ServiceIcon,        show: isProspectOrRetail },
-  { href: '/store-locations',  label: 'Store Locations',  short: 'Stores',    Icon: StoreIcon,          show: r => r === 'ops_manager' || r === 'owner' || r === 'sales_director' || r === 'developer' },
+  { href: '/store-locations',  label: 'Store Locations',  short: 'Stores',    Icon: StoreIcon,          show: r => r === 'manager' || r === 'ops_manager' || r === 'owner' || r === 'sales_director' || r === 'developer' },
   { href: '/settings',        label: 'Settings',         short: 'Settings',  Icon: SettingsIcon,       show: isProspectOrRetail },
   { href: '/employee-record', label: 'Employee Record',   short: 'Records',   Icon: AccountabilityIcon, show: r => r === 'ops_manager' || r === 'owner' || r === 'sales_director' || r === 'developer' },
   { href: '/db-health',       label: 'App Health',        short: 'Health',    Icon: GearIcon,           show: r => r === 'developer' || r === 'ops_field_leader' || r === 'ops_manager' || r === 'sales_director' || r === 'owner' },
